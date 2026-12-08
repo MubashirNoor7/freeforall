@@ -452,6 +452,17 @@ footer .foot-base{border-top:1px solid rgba(255,255,255,.16);color:#9DBFAE}
 @media(max-width:520px){footer .foot-grid{grid-template-columns:1fr}footer .network-grid{grid-template-columns:1fr}}
 footer .foot-brand .operator,footer .operator{color:#fff}
 </style>
+<style id="ffa-vote">
+.ffa-vote{max-width:720px;margin:32px auto 0;padding:20px;border:1px solid var(--line,#E9E6DB);border-radius:10px;background:var(--card,#FFFFFF);text-align:center}
+.ffa-vote-q{margin:0 0 12px;font-weight:500;color:var(--ink,#1D2521)}
+.ffa-vote-btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.ffa-vote-btn{padding:10px 20px;border:1px solid var(--line,#E9E6DB);border-radius:10px;background:var(--card,#FFFFFF);color:var(--ink,#1D2521);font-weight:500;cursor:pointer}
+.ffa-vote-btn:hover{border-color:var(--green,#0E7A4D)}
+.ffa-vote-counts{margin:12px 0 0;color:var(--muted,#67716A)}
+.ffa-vote-note{margin:10px 0 0;color:var(--muted,#67716A)}
+.ffa-vote-note a{color:var(--green,#0E7A4D)}
+.ffa-vote-thanks{margin:0;font-weight:500;color:var(--ink,#1D2521)}
+</style>
 </head>
 <body>
 <header class="site-header">
@@ -525,6 +536,16 @@ footer .foot-brand .operator,footer .operator{color:#fff}
   <p class="checkline"><span>Checked 24 Nov 2026</span><span>All links go to the official site</span><span>Free means a real free plan today</span></p>
 </main>
 
+<section class="ffa-vote" aria-label="Was this page helpful?">
+  <p class="ffa-vote-q">Was this page helpful?</p>
+  <div class="ffa-vote-btns">
+    <button type="button" class="ffa-vote-btn" data-vote="yes">Yes, it helped</button>
+    <button type="button" class="ffa-vote-btn" data-vote="no">No, not really</button>
+  </div>
+  <p class="ffa-vote-counts" hidden></p>
+  <p class="ffa-vote-note">Only the total count is saved. Nothing about you is saved. <a href="#" class="ffa-feedback-link">Tell us more</a></p>
+  <p class="ffa-vote-thanks" hidden>Thanks for letting us know.</p>
+</section>
 <footer>
   <div class="wrap">
     <div class="foot-grid">
@@ -744,6 +765,67 @@ footer .foot-brand .operator,footer .operator{color:#fff}
   document.getElementById("ffaAgain").addEventListener("click", function(){
     form.reset(); form.hidden = false; sent.hidden = true; messageInput.focus();
   });
+})();
+</script>
+<script>
+/* FreeForAll helpful votes + feedback reminder. Counts only, nothing personal. */
+(function(){
+  var box=document.querySelector('.ffa-vote'); if(!box) return;
+  var slug=(location.pathname.replace(/^\/|\/$/g,'')||'home');
+  var storeKey='ffa-vote-'+slug;
+  var q=box.querySelector('.ffa-vote-q'), btns=box.querySelector('.ffa-vote-btns'),
+      counts=box.querySelector('.ffa-vote-counts'), thanks=box.querySelector('.ffa-vote-thanks');
+  function showCounts(yes,no){ var t=yes+no; if(t>0){ counts.textContent=yes+' found this helpful, '+no+' did not.'; counts.hidden=false; } }
+  function showThanks(){ q.hidden=true; btns.hidden=true; thanks.hidden=false; }
+  function load(){ fetch('/api/vote?slug='+encodeURIComponent(slug),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){ if(d&&typeof d.yes==='number') showCounts(d.yes,d.no||0); }).catch(function(){}); }
+  var voted=null; try{ voted=localStorage.getItem(storeKey); }catch(e){}
+  if(voted==='yes'||voted==='no'){ showThanks(); load(); }
+  else{
+    load();
+    var btnList=box.querySelectorAll('.ffa-vote-btn');
+    for(var i=0;i<btnList.length;i++){ btnList[i].addEventListener('click',function(){
+      var v=this.getAttribute('data-vote');
+      fetch('/api/vote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug,vote:v})}).then(function(r){return r.json();}).then(function(d){
+        if(d&&typeof d.yes==='number'){ try{localStorage.setItem(storeKey,v);}catch(e){} showCounts(d.yes,d.no||0); showThanks(); }
+        else{ counts.textContent='Your vote could not be saved. Please try again later.'; counts.hidden=false; }
+      }).catch(function(){ counts.textContent='Your vote could not be saved. Please try again later.'; counts.hidden=false; });
+    });}
+  }
+  var userOpened=false;
+  function markOpened(){ userOpened=true; }
+  var fab=document.getElementById('ffaFab'); if(fab) fab.addEventListener('click',markOpened);
+  var flinks=document.querySelectorAll('.ffa-feedback-link');
+  for(var li=0;li<flinks.length;li++){ flinks[li].addEventListener('click',markOpened); }
+  var fform=document.getElementById('ffaForm');
+  if(fform) fform.addEventListener('submit',function(){ try{localStorage.setItem('ffa-feedback-sent','1');}catch(e){} });
+  function votedAnywhere(){ try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k&&k.indexOf('ffa-vote-')===0) return true; } }catch(e){} return false; }
+  function feedbackDone(){ try{ return localStorage.getItem('ffa-feedback-sent')==='1'; }catch(e){ return false; } }
+  var REMIND_AFTER=5*60*1000, REMIND_COOLDOWN=30*24*60*60*1000, fired=false;
+  function shouldRemind(){
+    if(userOpened||fired) return false;
+    try{ var s=localStorage.getItem('ffa-feedback-reminder'); if(s){ var o=JSON.parse(s); if(o&&o.shownAt&&Date.now()-o.shownAt<REMIND_COOLDOWN) return false; } }catch(e){}
+    if(votedAnywhere()||feedbackDone()) return false;
+    return true;
+  }
+  function maybeRemind(){
+    if(!shouldRemind()) return;
+    if(typeof openFeedback!=='function') return;
+    if(document.hidden) return;
+    fired=true;
+    try{ localStorage.setItem('ffa-feedback-reminder',JSON.stringify({shownAt:Date.now()})); }catch(e){}
+    openFeedback('','');
+  }
+  function schedule(){
+    var remaining=REMIND_AFTER;
+    try{
+      var first=localStorage.getItem('ffa-first-seen');
+      if(!first){ localStorage.setItem('ffa-first-seen',String(Date.now())); }
+      else{ remaining=REMIND_AFTER-(Date.now()-parseInt(first,10)); if(remaining<2000) remaining=2000; }
+    }catch(e){}
+    setTimeout(maybeRemind,remaining);
+  }
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden&&shouldRemind()) maybeRemind(); });
+  schedule();
 })();
 </script>
 </body>
